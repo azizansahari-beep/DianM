@@ -2545,6 +2545,23 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
       if (phone) document.getElementById('contactPhone').value = phone;
       if (note) document.getElementById('contactNote').value = note;
 
+      // QR e-kad AINAA (pautan halaman ejen): ambil nombor WhatsApp & nama melalui Gjan Office.
+      if (!phone && /^https:\/\/shop\.ainaabeauty\.com\/agents\//i.test(text)) {
+        showQrStatus('Mencari nombor WhatsApp dari e-kad…', false);
+        fetch('https://gjan-storage.azizansahari.workers.dev/api/ainaa/agent-wa?url=' + encodeURIComponent(text))
+          .then(r => r.json())
+          .then(j => {
+            if (!j || !j.phone) { showQrStatus('Nombor WhatsApp tidak dijumpai dalam e-kad. Sila isi sendiri.', true); return; }
+            document.getElementById('contactPhone').value = j.phone;
+            const nameEl = document.getElementById('contactName');
+            if (j.name && !nameEl.value.trim()) nameEl.value = j.name;
+            const idm = /agents\/(AINAA-\d+)/i.exec(text);
+            document.getElementById('contactNote').value = (idm ? 'ID: ' + idm[1].toUpperCase() + ' · ' : '') + 'WA: ' + j.waUrl;
+            showQrStatus('Nombor WhatsApp ' + j.phone + ' diisi! Semak dan tekan "+ Add to Database".', false);
+          })
+          .catch(() => showQrStatus('Tiada internet — nombor WhatsApp tidak dapat diambil.', true));
+      }
+
       showQrStatus(
         name
           ? 'Maklumat QR berjaya diisi ke dalam borang! Semak dan tekan "+ Add to Database".'
@@ -7314,8 +7331,16 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
           finally { if (timer) clearTimeout(timer); }
           return '';
         };
-        let pageHtml = await tryFetchUrl(qrData);
-        if (!pageHtml) {
+        // Halaman ejen AINAA: ambil nombor melalui Gjan Office (Safari tidak boleh baca halaman itu terus).
+        if (/^https:\/\/shop\.ainaabeauty\.com\/agents\//i.test(qrData)) {
+          try {
+            const r = await fetch('https://gjan-storage.azizansahari.workers.dev/api/ainaa/agent-wa?url=' + encodeURIComponent(qrData));
+            const j = await r.json();
+            if (j && j.phone) { parsed.phone = j.phone; parsed.waUrl = j.waUrl; }
+          } catch (e) {}
+        }
+        let pageHtml = parsed.phone ? '' : await tryFetchUrl(qrData);
+        if (!pageHtml && !parsed.phone) {
           pageHtml = await tryFetchUrl('https://api.allorigins.win/raw?url=' + encodeURIComponent(qrData));
         }
         if (pageHtml) {
@@ -7594,6 +7619,19 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
     agentProfile = loadData(PROFILE_STORAGE_KEY, agentProfile);
     applyAgentProfile();
+    // Profil lama yang didaftar tanpa nombor: isi nombor WhatsApp dari QR e-kad sekali sahaja.
+    (async function fillProfilePhone() {
+      try {
+        if (!agentProfile || agentProfile.phone || !agentProfile.qrCode || !/^https:\/\/shop\.ainaabeauty\.com\/agents\//i.test(agentProfile.qrCode)) return;
+        const r = await fetch('https://gjan-storage.azizansahari.workers.dev/api/ainaa/agent-wa?url=' + encodeURIComponent(agentProfile.qrCode));
+        const j = await r.json();
+        if (j && j.phone && !agentProfile.phone) {
+          agentProfile.phone = j.phone;
+          saveData(PROFILE_STORAGE_KEY, agentProfile);
+          applyAgentProfile();
+        }
+      } catch (e) {}
+    })();
     function updateCloudBadge() {
       let url = '';
       let auto = false;
