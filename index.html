@@ -2837,22 +2837,63 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
       }
     }
 
+    // Hari COD: Isnin, Rabu, Jumaat selepas 5 petang.
+    const COD_DAYS = [1, 3, 5];
+    const COD_INFO = 'Isnin / Rabu / Jumaat, selepas 5 petang';
+    function isCodDay(dateStr) {
+      const d = new Date((dateStr || '') + 'T12:00:00');
+      return !isNaN(d) && COD_DAYS.includes(d.getDay());
+    }
+    function nextCodDate(now = new Date()) {
+      const d = new Date(now.getTime());
+      if (d.getHours() >= 17) d.setDate(d.getDate() + 1);
+      while (!COD_DAYS.includes(d.getDay())) d.setDate(d.getDate() + 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function hariMelayu(dateStr) {
+      const d = new Date((dateStr || '') + 'T12:00:00');
+      return isNaN(d) ? '' : ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'][d.getDay()];
+    }
+    function waPhone(phone) {
+      let d = String(phone || '').replace(/\D/g, '');
+      if (d.startsWith('0')) d = '6' + d;
+      return d.length >= 10 ? d : '';
+    }
+    const isDeliveryItem = it => /^Penghantaran\s*\(/i.test((it && (it.label || it.name)) || '');
+
     function buildWhatsAppText(inv) {
       const isAgent = inv.contactRole === 'Agent/Stockist';
       const header = isAgent ? '*AGENT/STOCKIST RESTOCK*' : '*CUSTOMER ORDER*';
       const roleLbl = inv.contactRole || (isAgent ? 'Agent/Stockist' : 'Customer');
-      return [
+      const prod = (inv.items || []).filter(i => !isDeliveryItem(i));
+      const prodTotal = prod.reduce((a, i) => a + (Number(i.total) || 0), 0);
+      const delItem = (inv.items || []).find(isDeliveryItem);
+      const fee = Number(inv.deliveryFee) || (delItem ? Number(delItem.total) || 0 : 0);
+      const method = inv.deliveryMethod || '';
+      const lines = [
         header,
         `Tarikh: ${(inv.date || '').slice(0, 10)}`,
         `Kepada: ${inv.contactName} (${roleLbl})`,
         '---',
-        ...(inv.items || []).map(i => {
+        ...prod.map(i => {
           const detailLine = i.detail ? `\n  (${i.detail})` : '';
           return `• ${i.label} (${i.qty}×) = ${formatRM(i.total)}${detailLine}`;
         }),
         '---',
-        `*JUMLAH: ${formatRM(inv.total)}*`
-      ].join('\n');
+        `Harga produk: ${formatRM(prodTotal)}`,
+        ''
+      ];
+      if (fee > 0) {
+        lines.push(`Penghantaran (${method || '-'}): ${formatRM(fee)}`);
+        if (method === 'COD' && inv.deliveryDate) lines.push(`Tarikh COD: ${hariMelayu(inv.deliveryDate)} ${inv.deliveryDate}, selepas 5 petang`);
+        lines.push(`*JUMLAH: ${formatRM(prodTotal + fee)}*`);
+      } else {
+        lines.push('*Penghantaran (pilih satu):*');
+        lines.push(`• COD — ${COD_INFO}`);
+        lines.push('• Pos — caj ikut berat (Sabah / Semenanjung), akan dimaklumkan');
+        lines.push('', `*JUMLAH PRODUK: ${formatRM(prodTotal)}* (belum termasuk penghantaran)`);
+      }
+      return lines.join('\n');
     }
 
     function copyTextToClipboard(text) {
@@ -4125,6 +4166,40 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
       waBtn.href = 'https://wa.me/?text=' + encodeURIComponent(msg);
     }
 
+    // Mesej maklum kepada pelanggan/ejen (terus ke nombor WhatsApp mereka).
+    function informText(r) {
+      const prod = (r.inv.items || []).filter(it => !isDeliveryItem(it)).map(it => `• ${it.label || it.name || ''} × ${it.qty}`).join('\n');
+      const when = r.dMethod === 'COD'
+        ? `akan dihantar secara COD pada ${hariMelayu(r.dDate)} ${r.dDate}, selepas 5 petang`
+        : r.inv.deliveryDone ? `telah dihantar (${r.dMethod})` : `sedang disiapkan untuk ${r.dMethod} (${r.dDate})`;
+      return `Hi ${r.name}, order AINAA Beauty anda (${r.id}) ${when}.\n${prod}\nJumlah: ${formatRM(r.inv.total)}\nTerima kasih! 🌸`;
+    }
+
+    // Senarai packing untuk satu tarikh: jumlah setiap produk & plastik.
+    function packingSummaryHtml(g) {
+      const tot = {};
+      let zip = 0, bub = 0;
+      g.items.forEach(r => {
+        (r.inv.items || []).filter(it => !isDeliveryItem(it)).forEach(it => {
+          const k = it.label || it.name || '';
+          tot[k] = (tot[k] || 0) + (Number(it.qty) || 0);
+        });
+        zip += Number((r.inv.pkgDeduct || {}).exp_ziplock) || 0;
+        bub += Number((r.inv.pkgDeduct || {}).exp_bubble) || 0;
+      });
+      const parts = Object.entries(tot).map(([k, q]) => `${escapeHtml(k)} × ${q}`);
+      if (zip) parts.push(`Zip Lock × ${zip}`);
+      if (bub) parts.push(`Bubble × ${bub}`);
+      const methods = {};
+      g.items.forEach(r => { methods[r.dMethod] = (methods[r.dMethod] || 0) + 1; });
+      const mStr = Object.entries(methods).map(([m, n]) => `${escapeHtml(m)} ${n}`).join(' · ');
+      const codWarn = methods.COD && /^\d{4}-\d{2}-\d{2}$/.test(g.date) && !isCodDay(g.date)
+        ? `<div class="text-[11px] font-semibold text-[#B42318] mt-1">⚠️ ${hariMelayu(g.date)} bukan hari COD (${COD_INFO})</div>` : '';
+      return `<div class="px-4 py-2 bg-white border-b border-[#E2E9F6] text-[11px] text-[#1A2948]">
+        <div><b>📦 Packing ${escapeHtml(hariMelayu(g.date))}:</b> ${parts.join(' · ') || '-'}</div>
+        <div class="text-[#4A6294]">${mStr}</div>${codWarn}</div>`;
+    }
+
     function renderDeliveryCard() {
       const listEl = document.getElementById('deliveryScheduleList');
       const badgeEl = document.getElementById('deliveryCountBadge');
@@ -4211,6 +4286,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
                   Order Done
                 </button>
                 <a href="https://wa.me/?text=${singleWaText}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold bg-[#EDF2FA] hover:bg-[#DCE5F5] text-[#1A2948] px-2.5 py-1.5 rounded-lg transition">Share WhatsApp</a>
+                ${waPhone(r.phone) ? `<a href="https://wa.me/${waPhone(r.phone)}?text=${encodeURIComponent(informText(r))}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold bg-[#25D366] text-white px-2.5 py-1.5 rounded-lg transition">📲 Maklum ${escapeHtml((r.name || '').split(' ')[0])}</a>` : ''}
               </div>
             </div>
           `;
@@ -4225,6 +4301,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
               </div>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-[#DCE5F5] text-[#1A2948]">${g.items.length} order</span>
             </label>
+            ${packingSummaryHtml(g)}
             <div class="divide-y divide-[#EDF2FA]">${itemsHtml}</div>
           </div>
         `;
@@ -6781,6 +6858,11 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
             : 'sales-delivery-method-btn py-2 px-1.5 rounded-xl text-[11px] font-semibold leading-tight text-center bg-white border border-[#DCE5F5] text-[#1A2948] hover:bg-[#EDF2FA] transition';
         });
         updateSalesOrderTotals();
+        const dInp = document.getElementById('salesDeliveryDate');
+        if (method === 'COD' && dInp && !isCodDay(dInp.value)) {
+          dInp.value = nextCodDate();
+          showToast(`COD: ${COD_INFO}. Tarikh dicadang: ${hariMelayu(dInp.value)} ${dInp.value}`);
+        }
         if (method === 'COD' && typeof openCodAreaModal === 'function') openCodAreaModal('sales');
       });
     });
