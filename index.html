@@ -9034,7 +9034,6 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
     if (shareRecPdfBtn) {
       shareRecPdfBtn.addEventListener('click', function () {
-        if (shareRecMenu) shareRecMenu.classList.add('hidden');
         // Laporan bulanan penuh (kod sama dengan Gjan Office › ainaa › Record — angka tally).
         if (window.AinaaReport) {
           const data = ainaaSnapshotData();
@@ -9042,9 +9041,10 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
           let ym = months[0];
           if (recYEl && recMEl && recYEl.value !== 'all' && recMEl.value !== 'all') ym = recYEl.value + '-' + recMEl.value;
           const r = window.AinaaReport.compute(data, ym);
-          window.AinaaReport.print(window.AinaaReport.html(r, { live: ym === months[0] }), 'AINAA Laporan ' + ym);
+          window.AinaaReport.pdfClick(shareRecPdfBtn, () => window.AinaaReport.html(r, { live: ym === months[0] }), 'AINAA Laporan ' + ym + '.pdf', showToast);
           return;
         }
+        if (shareRecMenu) shareRecMenu.classList.add('hidden');
         const sheet = document.getElementById('printRecordSheet');
         const inTxt = (document.getElementById('recInTotal') && document.getElementById('recInTotal').textContent) || 'RM 0.00';
         const outTxt = (document.getElementById('recOutTotal') && document.getElementById('recOutTotal').textContent) || 'RM 0.00';
@@ -9321,6 +9321,6 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     }
     setTimeout(pushAinaaSnapshot, 4000);
     </script>
-  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js" defer></script>
+  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js?v=3" defer></script>
 </body>
 </html>
