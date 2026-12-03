@@ -1570,6 +1570,11 @@
               <input id="cloudUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 rounded-lg border border-[#DCE5F5] bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#1A2948]" />
               <button id="saveCloudUrlBtn" type="button" class="bg-[#1A2948] hover:bg-[#1A2948] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-all duration-500 ease-in-out">Simpan URL</button>
             </div>
+            <label for="cloudSecretInput" class="block text-xs font-bold text-slate-800 pt-1">2. Kod Rahsia Cloud</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="cloudSecretInput" type="password" autocomplete="off" placeholder="Kod rahsia (diberi oleh admin)" class="flex-1 rounded-lg border border-[#DCE5F5] bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#1A2948]" />
+              <button id="saveCloudSecretBtn" type="button" class="bg-[#1A2948] hover:bg-[#1A2948] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-all duration-500 ease-in-out">Simpan Kod</button>
+            </div>
             <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
               <input id="cloudAutoSyncCheck" type="checkbox" class="rounded border-[#DCE5F5] text-[#1A2948]" />
               <span>Auto-simpan ke Cloud setiap kali data berubah</span>
@@ -1867,11 +1872,21 @@ function doPost(e) {
     const FEEDBACKS_KEY = 'business_hub_feedbacks_v1';
     const DIARY_STORAGE_KEY = 'business_hub_diary_v1';
     const PROFILE_STORAGE_KEY = 'business_hub_profile_v1';
-    const DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbx5T8UrNLxbG6sn8fn-n7R1LmU1RkAF_DFBSj1ugdiMF4oeno6lOkd-uMA4a8tTGXgQ/exec';
+    const DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbw6QeDChQW9buFdb8KRf3dPFmLW43ezASf86Tsuikm2W887A_oAqNdb7tNJJ1zrj2nrXA/exec';
+    // Alamat lama (sudah tidak menerima data sejak 23 Nov 2026) — ditukar automatik ke alamat baru.
+    const OLD_CLOUD_URLS = ['https://script.google.com/macros/s/AKfycbx5T8UrNLxbG6sn8fn-n7R1LmU1RkAF_DFBSj1ugdiMF4oeno6lOkd-uMA4a8tTGXgQ/exec'];
     const CLOUD_URL_KEY = 'business_hub_cloud_url_v1';
     const CLOUD_AUTO_KEY = 'business_hub_cloud_auto_v1';
+    // Kod rahsia Cloud: disimpan dalam telefon sahaja (tidak dalam kod ini). Boleh diisi melalui pautan #kunci=...
+    const CLOUD_SECRET_KEY = 'business_hub_cloud_secret_v1';
     try {
-      if (!localStorage.getItem(CLOUD_URL_KEY)) localStorage.setItem(CLOUD_URL_KEY, DEFAULT_CLOUD_URL);
+      const m = /[#&]kunci=([A-Za-z0-9_-]{8,64})/.exec(location.hash);
+      if (m) {
+        localStorage.setItem(CLOUD_SECRET_KEY, m[1]);
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      const cur = localStorage.getItem(CLOUD_URL_KEY);
+      if (!cur || OLD_CLOUD_URLS.indexOf(cur) !== -1) localStorage.setItem(CLOUD_URL_KEY, DEFAULT_CLOUD_URL);
       if (localStorage.getItem(CLOUD_AUTO_SYNC_KEY) === null) localStorage.setItem(CLOUD_AUTO_SYNC_KEY, '1');
       if (localStorage.getItem(CLOUD_AUTO_KEY) === null) localStorage.setItem(CLOUD_AUTO_KEY, 'true');
     } catch (e) {}
@@ -7589,7 +7604,13 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
       document.getElementById('cloudUrlInput').value = url;
       document.getElementById('cloudAutoSyncCheck').checked = auto;
       const badge = document.getElementById('cloudStatusBadge');
-      if (url) {
+      const hasSecret = !!cloudSecret();
+      const secretInp = document.getElementById('cloudSecretInput');
+      if (secretInp) secretInp.placeholder = hasSecret ? '✓ Kod rahsia sudah disimpan' : 'Kod rahsia (diberi oleh admin)';
+      if (url && !hasSecret) {
+        badge.textContent = 'Perlu Kod Rahsia';
+        badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800';
+      } else if (url) {
         badge.textContent = auto ? 'Cloud Auto-Sync Aktif' : 'Cloud Disambung';
         badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#DCE5F5] text-[#1A2948]';
       } else {
@@ -7606,6 +7627,9 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     }
 
     let isPullingCloud = false;
+    function cloudSecret() {
+      try { return localStorage.getItem(CLOUD_SECRET_KEY) || ''; } catch (e) { return ''; }
+    }
     async function pushToCloud(silent) {
       let url = '';
       try { url = localStorage.getItem(CLOUD_URL_KEY) || DEFAULT_CLOUD_URL; } catch (e) { url = DEFAULT_CLOUD_URL; }
@@ -7613,20 +7637,32 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         if (!silent) showCloudMsg('Sila masukkan URL Web App Google Apps Script terlebih dahulu.', true);
         return;
       }
+      const secret = cloudSecret();
+      if (!secret) {
+        if (!silent) showCloudMsg('Sila masukkan Kod Rahsia Cloud terlebih dahulu.', true);
+        return;
+      }
       const agentId = (agentProfile && agentProfile.agentId) ? agentProfile.agentId : 'DEFAULT';
       const nowTs = Date.now();
       try { localStorage.setItem(CLOUD_LAST_MOD_KEY, String(nowTs)); } catch (e) {}
       const payload = {
         agentId,
+        key: secret,
         data: { _updatedAt: nowTs, contacts, inventory, packagingInventory, stockLogs, invoices, restockOrders, tasks, financeLogs, kbItems, dashPhotos, feedbacks, diaryEntries, agentProfile }
       };
       try {
-        await fetch(url, {
+        const res = await fetch(url, {
           method: 'POST',
-          mode: 'no-cors',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
         });
+        let reply = null;
+        try { reply = await res.json(); } catch (e) {}
+        if (!reply || !reply.ok) {
+          const why = reply && reply.error === 'unauthorized' ? 'Kod Rahsia Cloud salah.' : 'Cloud tidak menerima data' + (reply && reply.error ? ' (' + reply.error + ').' : '.');
+          if (!silent) showCloudMsg(why, true);
+          return;
+        }
         if (!silent) {
           showCloudMsg('Data berjaya dihantar ke Cloud (Google Sheets) untuk ID: ' + agentId, false);
           showToast('Data disimpan ke Cloud!');
@@ -7648,12 +7684,21 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         if (!silent) showCloudMsg('Sila masukkan URL Web App Google Apps Script terlebih dahulu.', true);
         return;
       }
+      const secret = cloudSecret();
+      if (!secret) {
+        if (!silent) showCloudMsg('Sila masukkan Kod Rahsia Cloud terlebih dahulu.', true);
+        return;
+      }
       isPullingCloud = true;
       const agentId = (agentProfile && agentProfile.agentId) ? agentProfile.agentId : 'DEFAULT';
       try {
         const sep = url.includes('?') ? '&' : '?';
-        const res = await fetch(url + sep + 'agentId=' + encodeURIComponent(agentId) + '&_t=' + Date.now());
+        const res = await fetch(url + sep + 'agentId=' + encodeURIComponent(agentId) + '&key=' + encodeURIComponent(secret) + '&_t=' + Date.now());
         const data = await res.json();
+        if (data && data.error) {
+          if (!silent) showCloudMsg(data.error === 'unauthorized' ? 'Kod Rahsia Cloud salah.' : 'Ralat Cloud: ' + data.error, true);
+          return;
+        }
         if (!data || Object.keys(data).length === 0) {
           if (!silent) showCloudMsg('Tiada data Cloud ditemui untuk ID: ' + agentId, true);
           return;
@@ -7722,6 +7767,20 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
           if (chk) chk.checked = true;
         }
       } catch (e) {}
+      updateCloudBadge();
+      showCloudMsg(url ? 'URL Cloud disimpan & Auto-Sync 2 hala aktif!' : 'URL Cloud dikosongkan.', false);
+      if (url) runAutoPullIfEnabled();
+    });
+    document.getElementById('saveCloudSecretBtn').addEventListener('click', function () {
+      const inp = document.getElementById('cloudSecretInput');
+      const v = inp.value.trim();
+      try { if (v) localStorage.setItem(CLOUD_SECRET_KEY, v); else localStorage.removeItem(CLOUD_SECRET_KEY); } catch (e) {}
+      inp.value = '';
+      updateCloudBadge();
+      showCloudMsg(v ? 'Kod Rahsia Cloud disimpan dalam telefon ini.' : 'Kod Rahsia Cloud dipadam.', false);
+      if (v) runAutoPullIfEnabled();
+    });
+    {
       const exportJsonBtn = document.getElementById('exportBackupJsonBtn');
     const importJsonInput = document.getElementById('importBackupJsonInput');
     if (exportJsonBtn) {
@@ -7771,10 +7830,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         reader.readAsText(file);
       });
     }
-    updateCloudBadge();
-      showCloudMsg(url ? 'URL Cloud disimpan & Auto-Sync 2 hala aktif!' : 'URL Cloud dikosongkan.', false);
-      if (url) runAutoPullIfEnabled();
-    });
+    }
     document.getElementById('cloudAutoSyncCheck').addEventListener('change', function () {
       try { localStorage.setItem(CLOUD_AUTO_KEY, this.checked ? 'true' : 'false'); } catch (e) {}
       updateCloudBadge();
