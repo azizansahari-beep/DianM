@@ -995,6 +995,9 @@
     <!-- ==================== TAB 6: SALES & EXPENSE LOG ==================== -->
     <div id="tab-finance">
 
+      <!-- PERINGATAN HARI INI: COD & belum bayar -->
+      <section id="todayPanel" class="hidden bg-white rounded-3xl border border-[#E2E9F6] p-4 shadow-sm mb-4"></section>
+
       <!-- INBOX ORDER WHATSAPP (dari Gjan Office) -->
       <section id="waInboxSection" class="bg-white rounded-3xl border border-[#E2E9F6] p-5 shadow-sm mb-6">
         <div class="flex items-center justify-between gap-2 mb-3">
@@ -3303,6 +3306,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
                   <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EDF2FA] text-[#1A2948]">
                     Pending
                   </span>
+                  ${pendingAgeDays(inv) >= 3 ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FEE4E2] text-[#B42318]">⚠️ ${pendingAgeDays(inv)} hari</span>` : ''}
                 </div>
                 <p class="ios-list-desc mt-1">${escapeHtml(inv.date)}</p>
                 <div class="text-xs text-[#4A6294] mt-1">${itemsHtml}</div>
@@ -3339,6 +3343,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
                         Sahkan Bayaran
                       </button>`
                 }
+                ${pendingAgeDays(inv) >= 3 && window.AinaaReport ? `<a href="${window.AinaaReport.waLink(inv.contactPhone, window.AinaaReport.followUpText(inv, pendingAgeDays(inv)))}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold bg-[#25D366] text-white px-2.5 py-1.5 rounded-lg">Follow-up</a>` : ''}
                 <a
                   href="https://wa.me/?text=${waText}"
                   target="_blank"
@@ -3362,6 +3367,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         })
         .join('');
       if (typeof renderDeliveryCard === 'function') renderDeliveryCard();
+      if (typeof renderTodayPanel === 'function') renderTodayPanel();
     }
 
     function renderTasks() {
@@ -9320,7 +9326,24 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
       }).catch(() => {});
     }
     setTimeout(pushAinaaSnapshot, 4000);
+
+    // ===== Peringatan hari ini (COD Isnin/Rabu/Jumaat & belum bayar ≥ 3 hari) =====
+    function pendingAgeDays(inv) {
+      const d = String(inv.date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 0;
+      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+      return Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(d + 'T12:00:00Z')) / 86400000);
+    }
+    function renderTodayPanel() {
+      const el = document.getElementById('todayPanel');
+      if (!el || !window.AinaaReport) return;
+      const rem = window.AinaaReport.reminders({ invoices });
+      if (!rem.codList.length && !rem.overdue.length) { el.classList.add('hidden'); return; }
+      el.innerHTML = window.AinaaReport.remindersHtml(rem);
+      el.classList.remove('hidden');
+    }
+    window.addEventListener('load', () => { renderTodayPanel(); if (typeof renderInvoices === 'function') renderInvoices(); });
     </script>
-  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js?v=3" defer></script>
+  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js?v=4" defer></script>
 </body>
 </html>
