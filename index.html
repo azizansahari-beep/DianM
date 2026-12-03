@@ -2921,6 +2921,49 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
       document.body.removeChild(ta);
     }
 
+    // Kad pelanggan: sejarah order, produk kegemaran, order terakhir.
+    let openCardIds = new Set();
+    function contactStats(c) {
+      const nm = String(c.name || '').trim().toLowerCase();
+      const ph = String(c.contact || '').replace(/\D/g, '').replace(/^6?0/, '');
+      const mine = (invoices || []).filter(i => {
+        if (/batal|cancel/i.test(i.status || '')) return false;
+        const ip = String(i.contactPhone || '').replace(/\D/g, '').replace(/^6?0/, '');
+        return (ph.length >= 8 && ip === ph) || String(i.contactName || '').trim().toLowerCase() === nm;
+      }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      const fav = {};
+      let total = 0;
+      mine.forEach(i => {
+        total += Number(i.total) || 0;
+        (i.items || []).forEach(it => {
+          const k = it.label || it.name || '';
+          if (!k || /^Penghantaran\s*\(/i.test(k)) return;
+          fav[k] = (fav[k] || 0) + (Number(it.qty) || 0);
+        });
+      });
+      const favList = Object.entries(fav).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      const last = mine[0];
+      const days = last ? Math.round((Date.now() - Date.parse(String(last.date).slice(0, 10) + 'T00:00:00+08:00')) / 86400000) : null;
+      return { mine, total, favList, last, days };
+    }
+    function contactCardHtml(c, forceOpen) {
+      const st = contactStats(c);
+      if (!st.mine.length) return '<p class="text-xs text-[#4A6294] mt-1">Belum ada order.</p>';
+      const rmf = n => 'RM ' + (Number(n) || 0).toFixed(2);
+      const open = forceOpen || openCardIds.has(c.id);
+      const lastTxt = st.days == null ? '' : st.days <= 0 ? 'hari ini' : st.days + ' hari lepas';
+      let h = `<p class="text-xs text-[#1A2948] mt-1"><b>${st.mine.length}</b> order · <b>${rmf(st.total)}</b> · terakhir ${escapeHtml(String(st.last.date || '').slice(0, 10))} (${lastTxt})${st.days > 45 ? ' <span class="text-[#B54708] font-semibold">· lama tak order</span>' : ''}</p>`;
+      if (st.favList.length) h += `<p class="text-xs text-[#4A6294] mt-0.5">⭐ ${st.favList.map(([k, q]) => escapeHtml(k) + ' × ' + q).join(' · ')}</p>`;
+      if (!forceOpen) h += `<button type="button" data-card-id="${escapeHtml(c.id)}" class="text-xs font-semibold text-[#1A2948] underline mt-1">${open ? 'Tutup sejarah' : 'Lihat sejarah order'}</button>`;
+      if (open) {
+        h += '<div class="mt-1 border-l-2 border-[#DCE5F5] pl-2">' + st.mine.slice(0, 20).map(i => {
+          const items = (i.items || []).filter(it => !/^Penghantaran\s*\(/i.test(it.label || it.name || '')).map(it => escapeHtml(it.label || it.name) + ' × ' + (Number(it.qty) || 0)).join(' · ');
+          return `<p class="text-xs text-slate-600 mt-0.5">${escapeHtml(String(i.date || '').slice(0, 10))} · ${escapeHtml(i.id || '')} · ${items} · <b>${rmf(i.total)}</b> · ${escapeHtml(i.status || '')}</p>`;
+        }).join('') + '</div>';
+      }
+      return h;
+    }
+
     function renderContacts() {
       const totalEl = document.getElementById('totalCount');
       const custEl = document.getElementById('customerCount');
@@ -2973,6 +3016,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
                 </div>
                 <p class="text-xs text-slate-600 mt-1">${escapeHtml(c.contact || 'No phone/email added')}</p>
                 ${c.note ? `<p class="text-xs text-[#4A6294] mt-0.5">${escapeHtml(c.note)}</p>` : ''}
+                ${contactCardHtml(c)}
                 </div>
               </div>
               <div class="flex items-center gap-1.5 self-start sm:self-center shrink-0">
@@ -5568,6 +5612,13 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     });
 
     document.getElementById('contactList').addEventListener('click', function (e) {
+      const cardBtn = e.target.closest('[data-card-id]');
+      if (cardBtn) {
+        const cid = cardBtn.getAttribute('data-card-id');
+        if (openCardIds.has(cid)) openCardIds.delete(cid); else openCardIds.add(cid);
+        renderContacts();
+        return;
+      }
       const editBtn = e.target.closest('[data-edit-id]');
       if (editBtn) {
         const id = editBtn.getAttribute('data-edit-id');
@@ -8864,6 +8915,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
               <div class="mt-2 p-3 rounded-2xl bg-[#F6F8FC] border border-[#E2E9F6] space-y-2 text-xs">
                 <p class="text-[#1A2948]"><span class="text-[#4A6294]">Peranan:</span> ${escapeHtml(c.role || '-')}</p>
                 <p class="text-[#1A2948]"><span class="text-[#4A6294]">Lokasi / Nota:</span> ${escapeHtml(c.note || '-')}</p>
+                <div>${contactCardHtml(c, true)}</div>
                 <div class="flex items-center gap-2 pt-1">
                   ${wa.waUrl ? `<a href="${escapeHtml(wa.waUrl)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold bg-[#1A2948] text-white px-2.5 py-1 rounded-lg">WhatsApp</a>` : ''}
                   <button type="button" data-prof-edit="${escapeHtml(c.id)}" class="text-[11px] font-semibold bg-[#EDF2FA] text-[#1A2948] px-2.5 py-1 rounded-lg">Edit</button>
