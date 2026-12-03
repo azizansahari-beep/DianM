@@ -2377,6 +2377,7 @@ function doPost(e) {
         // Ignore storage errors
       }
       if (skipCloudPush) return;
+      if (typeof scheduleAinaaSnapshot === 'function') scheduleAinaaSnapshot();
       try {
         if (localStorage.getItem(CLOUD_AUTO_KEY) === 'true' && localStorage.getItem(CLOUD_URL_KEY)) {
           clearTimeout(cloudSyncTimer);
@@ -2772,7 +2773,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         note: note || source,
         date: dateStr || (new Date().toISOString().slice(0, 10) + ' ' + new Date().toTimeString().slice(0, 5))
       });
-      if (stockLogs.length > 500) stockLogs = stockLogs.slice(0, 500);
+      if (stockLogs.length > 5000) stockLogs = stockLogs.slice(0, 5000);
       saveData(STOCK_LOGS_KEY, stockLogs);
     }
 
@@ -9034,6 +9035,16 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     if (shareRecPdfBtn) {
       shareRecPdfBtn.addEventListener('click', function () {
         if (shareRecMenu) shareRecMenu.classList.add('hidden');
+        // Laporan bulanan penuh (kod sama dengan Gjan Office › ainaa › Record — angka tally).
+        if (window.AinaaReport) {
+          const data = ainaaSnapshotData();
+          const months = window.AinaaReport.months(data);
+          let ym = months[0];
+          if (recYEl && recMEl && recYEl.value !== 'all' && recMEl.value !== 'all') ym = recYEl.value + '-' + recMEl.value;
+          const r = window.AinaaReport.compute(data, ym);
+          window.AinaaReport.print(window.AinaaReport.html(r, { live: ym === months[0] }), 'AINAA Laporan ' + ym);
+          return;
+        }
         const sheet = document.getElementById('printRecordSheet');
         const inTxt = (document.getElementById('recInTotal') && document.getElementById('recInTotal').textContent) || 'RM 0.00';
         const outTxt = (document.getElementById('recOutTotal') && document.getElementById('recOutTotal').textContent) || 'RM 0.00';
@@ -9280,6 +9291,36 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     });
     document.getElementById('waInboxRefresh').addEventListener('click', loadWaInbox);
     loadWaInbox();
+
+    // ===== Data untuk laporan live Gjan Office (ainaa › Record) =====
+    function ainaaSnapshotData() {
+      const strip = i => { const c = Object.assign({}, i); delete c.photo; delete c.deliveryPhoto; return c; };
+      return {
+        invoices: (invoices || []).map(strip),
+        financeLogs: financeLogs || [],
+        restockOrders: (restockOrders || []).map(strip),
+        inventory: (inventory || []).map(p => ({ id: p.id, name: p.name, shortName: p.shortName, stock: p.stock, minStock: p.minStock, costPrice: p.costPrice })),
+        packagingInventory: (packagingInventory || []).map(p => ({ id: p.id, name: p.name, stock: p.stock, minStock: p.minStock })),
+        stockLogs: stockLogs || [],
+        contacts: (contacts || []).map(c => ({ name: c.name, role: c.role, contact: c.contact, note: c.note })),
+      };
+    }
+    let ainaaSnapTimer = null;
+    function scheduleAinaaSnapshot() {
+      clearTimeout(ainaaSnapTimer);
+      ainaaSnapTimer = setTimeout(pushAinaaSnapshot, 2500);
+    }
+    function pushAinaaSnapshot() {
+      const key = cloudSecret();
+      if (!key) return;
+      fetch('https://gjan-storage.azizansahari.workers.dev/api/ainaa/snapshot', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: ainaaSnapshotData() })
+      }).catch(() => {});
+    }
+    setTimeout(pushAinaaSnapshot, 4000);
     </script>
+  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js" defer></script>
 </body>
 </html>
