@@ -9337,13 +9337,13 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     function renderTodayPanel() {
       const el = document.getElementById('todayPanel');
       if (!el || !window.AinaaReport) return;
-      const rem = window.AinaaReport.reminders({ invoices });
-      if (!rem.codList.length && !rem.overdue.length) { el.classList.add('hidden'); return; }
+      const rem = window.AinaaReport.reminders({ invoices, inventory });
+      if (!rem.codList.length && !rem.overdue.length && !(rem.stockWarn || []).length) { el.classList.add('hidden'); return; }
       el.innerHTML = window.AinaaReport.remindersHtml(rem);
       el.classList.remove('hidden');
     }
     window.addEventListener('load', () => { renderTodayPanel(); if (typeof renderInvoices === 'function') renderInvoices(); });
     </script>
-  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js?v=4" defer></script>
+  <script src="https://gjan-storage.azizansahari.workers.dev/ainaa-report.js?v=5" defer></script>
 </body>
 </html>
