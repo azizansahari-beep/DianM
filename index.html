@@ -9376,8 +9376,41 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify({ data: ainaaSnapshotData() })
       }).catch(() => {});
+      pushAinaaPhotos();
     }
     setTimeout(pushAinaaSnapshot, 4000);
+
+    // Foto slip bayaran & bukti COD → Gjan Office › ainaa › Slip & Bukti COD (sekali bagi setiap gambar).
+    const AINAA_PHOTO_SENT_KEY = 'ainaa_photo_sent_v1';
+    let ainaaPhotoBusy = false;
+    function photoSig(d) { return d.length + ':' + d.slice(-24); }
+    async function pushAinaaPhotos() {
+      const key = cloudSecret();
+      if (!key || ainaaPhotoBusy) return;
+      let sent = {};
+      try { sent = JSON.parse(localStorage.getItem(AINAA_PHOTO_SENT_KEY) || '{}') || {}; } catch (e) { sent = {}; }
+      const todo = [];
+      (invoices || []).forEach(inv => {
+        [['slip', inv.photo], ['cod', inv.deliveryPhoto]].forEach(([kind, d]) => {
+          if (typeof d === 'string' && /^data:image\//.test(d) && sent[inv.id + ':' + kind] !== photoSig(d)) todo.push({ inv, kind, d });
+        });
+      });
+      if (!todo.length) return;
+      ainaaPhotoBusy = true;
+      try {
+        for (const t of todo.slice(0, 20)) {
+          const r = await fetch('https://gjan-storage.azizansahari.workers.dev/api/ainaa/photo', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: t.inv.id, kind: t.kind, name: t.inv.contactName || '', date: t.kind === 'cod' ? (t.inv.deliveryDate || t.inv.date) : t.inv.date, data: t.d })
+          }).catch(() => null);
+          if (!r) break;
+          if (!r.ok && r.status !== 400 && r.status !== 413) break; // 400/413: gambar rosak/terlalu besar — langkau
+          sent[t.inv.id + ':' + t.kind] = photoSig(t.d);
+          localStorage.setItem(AINAA_PHOTO_SENT_KEY, JSON.stringify(sent));
+        }
+      } finally { ainaaPhotoBusy = false; }
+    }
 
     // ===== Peringatan hari ini (COD Isnin/Rabu/Jumaat & belum bayar ≥ 3 hari) =====
     function pendingAgeDays(inv) {
