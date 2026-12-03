@@ -995,6 +995,16 @@
     <!-- ==================== TAB 6: SALES & EXPENSE LOG ==================== -->
     <div id="tab-finance">
 
+      <!-- INBOX ORDER WHATSAPP (dari Gjan Office) -->
+      <section id="waInboxSection" class="bg-white rounded-3xl border border-[#E2E9F6] p-5 shadow-sm mb-6">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h3 class="text-sm font-bold text-[#1A2948]">📥 Inbox Order WhatsApp <span id="waInboxCount" class="ml-1 text-[11px] font-semibold bg-[#1A2948] text-white rounded-full px-2 py-0.5 hidden"></span></h3>
+          <button id="waInboxRefresh" type="button" class="text-[11px] font-semibold text-[#1A2948] bg-[#EDF2FA] hover:bg-[#DCE5F5] rounded-lg px-3 py-1.5">↻ Segar</button>
+        </div>
+        <p id="waInboxMsg" class="text-xs text-[#4A6294]">Memuatkan…</p>
+        <div id="waInboxList" class="space-y-3 max-h-[520px] overflow-y-auto"></div>
+      </section>
+
       <!-- FOLDER SALES: Order Customer & Agent -->
       <section class="bg-white rounded-3xl border border-[#E2E9F6] p-5 shadow-sm mb-6">
         <div class="space-y-2.5 mb-4">
@@ -4013,6 +4023,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
           }
         }
         saveData(INVOICES_STORAGE_KEY, invoices);
+        if (typeof waOrderSaved === 'function') waOrderSaved(`${prefix}-${num}`);
 
         document.querySelectorAll('.sales-loose-qty, .sales-set-qty, .sales-pkg-qty').forEach(i => { i.value = ''; });
         const sFeeEl = document.getElementById('salesDeliveryFee');
@@ -9080,6 +9091,113 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
     applyTheme(appTheme, false);
     syncQuickLangBadge();
-  </script>
+  
+    // ===== Inbox Order WhatsApp (Gjan Office) =====
+    const WA_API = 'https://gjan-storage.azizansahari.workers.dev/api/ainaa/orders';
+    let waOrders = [];
+    let waPendingId = '';
+    const WA_NAMA = { serum: 'Serum', cleanser: 'Cleanser', sunscreen: 'Sunscreen', moisturiser: 'Moisturiser', cleansing_balm: 'Cleansing Balm', rset_double_cleanse: 'Double Cleanse Set', rset_acne: 'Acne Set', rset_double_cb: 'Double CB Set', rset_basic: 'Basic Care Set', rset_hydrating: 'Hydrating Set', rset_barrier: 'Barrier Set', rset_clear: 'Clear Skin Set', aset_beginner: 'Beginner Package', aset_full_restock: 'Full Restock', exp_perfume: 'Gift Perfume', exp_ziplock: 'Zip Lock', exp_bubble: 'Bubble', exp_tape: 'Tape' };
+    async function waApi(path, body) {
+      const key = cloudSecret();
+      if (!key) throw new Error('Masukkan Kod Rahsia Cloud dahulu (☁️ Backup).');
+      const r = await fetch(WA_API + path, body
+        ? { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { headers: { Authorization: 'Bearer ' + key } });
+      if (r.status === 401) throw new Error('Kod Rahsia tidak sah.');
+      if (!r.ok) throw new Error('Ralat ' + r.status);
+      return r.json();
+    }
+    async function loadWaInbox() {
+      const msg = document.getElementById('waInboxMsg');
+      try {
+        const j = await waApi('');
+        waOrders = j.orders || [];
+        renderWaInbox(j.belum_dibaca || 0);
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    }
+    function renderWaInbox(belum) {
+      const list = document.getElementById('waInboxList');
+      const msg = document.getElementById('waInboxMsg');
+      const cnt = document.getElementById('waInboxCount');
+      cnt.textContent = waOrders.length;
+      cnt.classList.toggle('hidden', !waOrders.length);
+      msg.textContent = waOrders.length
+        ? `${waOrders.length} order menunggu kelulusan.` + (belum ? ` (${belum} mesej masih dibaca AI…)` : '')
+        : (belum ? `AI sedang membaca ${belum} mesej WhatsApp… tekan Segar sebentar lagi.` : 'Tiada order baharu. 👍');
+      list.innerHTML = waOrders.map(o => {
+        const d = o.data || {};
+        const prod = (d.produk || []).map(p => `${p.qty}× ${escapeHtml(WA_NAMA[p.id] || p.id)}${p.harga ? ' — RM' + p.harga : ''}`).join('<br>');
+        const lain = (d.lain || []).map(p => `${p.qty}× ${escapeHtml(WA_NAMA[p.id] || p.id)}`).join(', ');
+        const hantar = [d.penghantaran ? d.penghantaran.toUpperCase() : '', d.lokasi || ''].filter(Boolean).join(' · ');
+        return `<div class="rounded-2xl border border-[#E2E9F6] bg-[#F6F8FC] p-3 text-xs text-[#1A2948]">
+          <div class="flex justify-between gap-2"><b>${escapeHtml(d.nama || o.sender)}</b><span class="text-[#4A6294]">${escapeHtml(d.tarikh || o.day)} · ${d.jenis === 'agent' ? 'Agent' : 'Customer'}</span></div>
+          <div class="text-[10px] text-[#4A6294] mb-1">${escapeHtml(o.group_name)} — ${escapeHtml(o.sender)}</div>
+          <div class="mb-1">${prod || '<i>Produk tidak dikenal pasti</i>'}</div>
+          ${lain ? `<div class="text-[#4A6294]">Stok lain: ${lain}</div>` : ''}
+          ${hantar ? `<div>🚚 ${escapeHtml(hantar)}</div>` : ''}
+          ${d.jumlah ? `<div class="font-semibold">Jumlah: RM${d.jumlah}${d.dibayar ? ' ✅ dibayar' : ''}</div>` : ''}
+          ${d.nota ? `<div class="text-[#4A6294]">📝 ${escapeHtml(d.nota)}</div>` : ''}
+          <details class="mt-1"><summary class="cursor-pointer text-[#4A6294]">Mesej asal</summary><pre class="whitespace-pre-wrap text-[11px] mt-1">${escapeHtml(d.petikan || '')}</pre></details>
+          <div class="flex gap-2 mt-2">
+            <button type="button" data-wa-approve="${escapeHtml(o.id)}" class="flex-1 bg-[#1A2948] text-white font-semibold rounded-xl py-2">✓ Approve</button>
+            <button type="button" data-wa-reject="${escapeHtml(o.id)}" class="bg-white border border-[#DCE5F5] font-semibold rounded-xl px-4 py-2">Tolak</button>
+          </div></div>`;
+      }).join('');
+    }
+    function setVal(sel, v) { const el = document.querySelector(sel); if (el) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } }
+    function approveWaOrder(id) {
+      const o = waOrders.find(x => x.id === id);
+      if (!o) return;
+      const d = o.data || {};
+      setSalesMode(d.jenis === 'agent' ? 'agent' : 'retail');
+      document.querySelectorAll('.sales-loose-qty, .sales-set-qty, .sales-pkg-qty').forEach(i => { i.value = ''; });
+      setVal('#salesOrderDate', d.tarikh || o.day);
+      setVal('#salesContactInput', d.nama || o.sender);
+      const c = contacts.find(x => x.name.toLowerCase() === String(d.nama || '').toLowerCase());
+      setVal('#salesContactPhone', (c && c.contact) || '');
+      (d.produk || []).forEach(p => {
+        setVal(`.sales-loose-qty[data-sales-loose-id="${p.id}"]`, p.qty);
+        setVal(`.sales-set-qty[data-sales-set-id="${p.id}"]`, p.qty);
+      });
+      (d.lain || []).forEach(p => {
+        if (p.id === 'exp_ziplock') setVal('#salesPkgZiplock', p.qty);
+        if (p.id === 'exp_bubble') setVal('#salesPkgBubble', p.qty);
+      });
+      const kaedah = { cod: 'COD', pos: 'Pos', bas: 'Bas' }[d.penghantaran];
+      if (kaedah) { const b = document.querySelector(`.sales-delivery-method-btn[data-sales-delivery-method="${kaedah}"]`); if (b) b.click(); }
+      setVal('#salesDeliveryLocation', d.lokasi || '');
+      updateSalesOrderTotals();
+      waPendingId = id;
+      showToast('Order diisi di bawah. Semak, kemudian tekan Sahkan Order (atau Simpan Draf).');
+      const btn = document.getElementById('salesConfirmOrderBtn');
+      if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function waOrderSaved(invoiceId) {
+      if (!waPendingId) return;
+      const id = waPendingId;
+      waPendingId = '';
+      waApi('/update', { id, status: 'diterima', invoice_id: invoiceId })
+        .then(() => { waOrders = waOrders.filter(x => x.id !== id); renderWaInbox(0); })
+        .catch(e => showToast('Inbox WhatsApp: ' + e.message));
+    }
+    async function rejectWaOrder(id) {
+      if (!confirm('Tolak order ini? (bukan order / sudah direkod)')) return;
+      try {
+        await waApi('/update', { id, status: 'ditolak' });
+        waOrders = waOrders.filter(x => x.id !== id);
+        renderWaInbox(0);
+      } catch (e) { showToast(e.message); }
+    }
+    document.getElementById('waInboxList').addEventListener('click', e => {
+      const a = e.target.closest('[data-wa-approve]');
+      const r = e.target.closest('[data-wa-reject]');
+      if (a) approveWaOrder(a.getAttribute('data-wa-approve'));
+      if (r) rejectWaOrder(r.getAttribute('data-wa-reject'));
+    });
+    document.getElementById('waInboxRefresh').addEventListener('click', loadWaInbox);
+    loadWaInbox();
+    </script>
 </body>
 </html>
